@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import {
   Box,
   Typography,
@@ -24,8 +24,9 @@ import {
   Chip,
   InputAdornment,
   Avatar,
+  useMediaQuery,
 } from "@mui/material";
-import { ThemeProvider, CssBaseline } from "@mui/material";
+import { ThemeProvider, CssBaseline, useTheme } from "@mui/material";
 import { createTheme } from "@mui/material/styles";
 import {
   FiUsers,
@@ -42,6 +43,9 @@ import {
   FiEye,
   FiArrowLeft,
   FiChevronDown,
+  FiZoomIn,
+  FiZoomOut,
+  FiMaximize2,
 } from "react-icons/fi";
 import { RiOrganizationChart } from "react-icons/ri";
 import { BsBuildingAdd } from "react-icons/bs";
@@ -95,6 +99,12 @@ const theme = createTheme({
   components: {
     MuiButton: {
       styleOverrides: { root: { borderRadius: 10, padding: "8px 18px" } },
+    },
+    MuiCssBaseline: {
+      styleOverrides: `
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body, #root { width: 100%; max-width: 100%; margin: 0; padding: 0; overflow-x: hidden; }
+      `,
     },
   },
 });
@@ -422,29 +432,28 @@ function wouldCreateCycle(empId, mgrId, relations, employees) {
   return false;
 }
 
-// chunk array into groups of n
 function chunk(arr, n) {
   const out = [];
   for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
   return out;
 }
 
-// ─── SMALL PERSON CARD ─────────────────────────────────────────────────────────
-// used in BOTH the org chart tree AND the view page
+// ─── PERSON CARD ──────────────────────────────────────────────────────────────
 function PersonCard({ node, onViewClick, highlight = false }) {
-  const bg = node.isCompany
-    ? palette.secondary.main
-    : getAvatarColor(node.name);
   return (
     <Box
+      onClick={() => {
+        if (onViewClick && !node.isCompany) onViewClick(node);
+      }}
       sx={{
-        width: 200,
+        width: { xs: 155, sm: 200 },
+        cursor: onViewClick && !node.isCompany ? "pointer" : "default",
         background: highlight ? palette.secondary.main : "#fff",
         border: highlight
           ? `2px solid ${palette.secondary.main}`
           : "1px solid #E5E5E5",
         borderRadius: "8px",
-        px: 1.8,
+        px: { xs: 1.2, sm: 1.8 },
         py: 1.1,
         boxShadow: highlight
           ? "0 4px 16px rgba(21,36,51,0.22)"
@@ -456,26 +465,18 @@ function PersonCard({ node, onViewClick, highlight = false }) {
     >
       <Box
         sx={{
-          width: 30,
-          height: 30,
-          borderRadius: "50%",
-          background: highlight ? "rgba(255,255,255,0.2)" : bg,
+          flex: 1,
+          minWidth: 0,
+          textAlign: "left",
           display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontWeight: 700,
-          color: "#fff",
-          fontSize: 10,
-          flexShrink: 0,
+          flexDirection: "column",
+          alignItems: "flex-start",
         }}
       >
-        {node.isCompany ? <FiHome size={11} /> : getInitials(node.name)}
-      </Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography
           sx={{
             fontWeight: 600,
-            fontSize: 12,
+            fontSize: { xs: 11, sm: 12 },
             fontFamily: "'Poppins',sans-serif",
             color: highlight ? "#fff" : "#2F2F2F",
             lineHeight: 1.2,
@@ -488,7 +489,7 @@ function PersonCard({ node, onViewClick, highlight = false }) {
         </Typography>
         <Typography
           sx={{
-            fontSize: 9.5,
+            fontSize: { xs: 9, sm: 9.5 },
             color: highlight ? "rgba(255,255,255,0.7)" : "#6B7280",
             fontFamily: "'Poppins',sans-serif",
             whiteSpace: "nowrap",
@@ -499,40 +500,35 @@ function PersonCard({ node, onViewClick, highlight = false }) {
           {node.role}
         </Typography>
       </Box>
-      {onViewClick && !node.isCompany && (
-        <IconButton
-          size="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            onViewClick(node);
-          }}
-          title="View hierarchy"
-          sx={{
-            width: 22,
-            height: 22,
-            flexShrink: 0,
-            bgcolor: highlight ? "rgba(255,255,255,0.15)" : palette.primary[50],
-            border: `1px solid ${highlight ? "rgba(255,255,255,0.3)" : palette.primary[100]}`,
-            "&:hover": {
-              bgcolor: highlight
-                ? "rgba(255,255,255,0.3)"
-                : palette.primary[100],
-            },
-          }}
-        >
-          <FiEye size={11} color={highlight ? "#fff" : palette.primary.main} />
-        </IconButton>
-      )}
+      <Box
+        sx={{
+          width: { xs: 26, sm: 30 },
+          height: { xs: 26, sm: 30 },
+          borderRadius: "50%",
+          background: highlight
+            ? "rgba(255,255,255,0.2)"
+            : node.isCompany
+              ? palette.secondary.main
+              : getAvatarColor(node.name),
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontWeight: 700,
+          color: "#fff",
+          fontSize: { xs: 9, sm: 10 },
+          flexShrink: 0,
+        }}
+      >
+        {node.isCompany ? <FiHome size={11} /> : getInitials(node.name)}
+      </Box>
     </Box>
   );
 }
 
-// ─── ORG CHART TREE NODE — renders children in rows of 3 ─────────────────────
-// Uses invisible "group" TreeNodes to achieve the grid layout
+// ─── ORG TREE NODE ────────────────────────────────────────────────────────────
 function OrgTreeNode({ node, onViewClick, collapsedSet, onToggle }) {
   const children = node.children || [];
   const isCollapsed = !!collapsedSet[node.id];
-
   const label = (
     <Box
       sx={{
@@ -542,7 +538,6 @@ function OrgTreeNode({ node, onViewClick, collapsedSet, onToggle }) {
       }}
     >
       <PersonCard node={node} onViewClick={onViewClick} />
-
       {children.length > 0 && (
         <Box
           onClick={(e) => {
@@ -573,11 +568,7 @@ function OrgTreeNode({ node, onViewClick, collapsedSet, onToggle }) {
       )}
     </Box>
   );
-
-  if (!children.length || isCollapsed) {
-    return <TreeNode label={label} />;
-  }
-
+  if (!children.length || isCollapsed) return <TreeNode label={label} />;
   return (
     <TreeNode label={label}>
       {children.map((child) => (
@@ -593,89 +584,51 @@ function OrgTreeNode({ node, onViewClick, collapsedSet, onToggle }) {
   );
 }
 
-// renders a subtree as plain boxes (used inside the grid rows)
-function InlineSubtree({ node, onViewClick, collapsedSet, onToggle }) {
-  const children = node.children || [];
-  const isCollapsed = !!collapsedSet[node.id];
-  return (
-    <Box
-      sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}
-    >
-      <PersonCard node={node} onViewClick={onViewClick} />
-      {children.length > 0 && (
-        <Box
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggle(node.id);
-          }}
-          sx={{
-            mt: 0.4,
-            width: 16,
-            height: 16,
-            borderRadius: "50%",
-            bgcolor: "#fff",
-            border: "1px solid #D6E6F0",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-          }}
-        >
-          <FiChevronDown
-            size={9}
-            style={{
-              transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)",
-              transition: "transform .2s",
-            }}
-          />
-        </Box>
-      )}
-      {!isCollapsed && children.length > 0 && (
-        <>
-          {/* connector */}
-          <Box sx={{ width: 2, height: 18, bgcolor: palette.primary[200] }} />
-          <Box
-            sx={{
-              display: "flex",
-              gap: 2,
-              flexWrap: "wrap",
-              justifyContent: "center",
-              maxWidth: 680,
-            }}
-          >
-            {children.map((c) => (
-              <InlineSubtree
-                key={c.id}
-                node={c}
-                onViewClick={onViewClick}
-                collapsedSet={collapsedSet}
-                onToggle={onToggle}
-              />
-            ))}
-          </Box>
-        </>
-      )}
-    </Box>
-  );
-}
+// ─── ORG CHART VIEW WITH ZOOM ─────────────────────────────────────────────────
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 2.0;
+const ZOOM_STEP = 0.15;
 
-// ─── ORG CHART VIEW ───────────────────────────────────────────────────────────
 function OrgChartView({ treeData, employees, onViewClick }) {
   const [collapsedSet, setCollapsedSet] = useState({});
+  const [zoom, setZoom] = useState(1);
+  const canvasRef = useRef(null);
+  const muiTheme = useTheme();
+  const isMobile = useMediaQuery(muiTheme.breakpoints.down("sm"));
   const toggle = (id) => setCollapsedSet((p) => ({ ...p, [id]: !p[id] }));
   const rootChildren = treeData.children || [];
 
+  const zoomIn = () =>
+    setZoom((z) => Math.min(MAX_ZOOM, +(z + ZOOM_STEP).toFixed(2)));
+  const zoomOut = () =>
+    setZoom((z) => Math.max(MIN_ZOOM, +(z - ZOOM_STEP).toFixed(2)));
+  const resetZoom = () => setZoom(1);
+
+  const handleWheel = useCallback((e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
+      setZoom((z) =>
+        Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, +(z + delta).toFixed(2))),
+      );
+    }
+  }, []);
+
+  const zoomPercent = Math.round(zoom * 100);
+
   return (
-    <Box>
+    <Box sx={{ width: "100%" }}>
       {/* toolbar */}
       <Box
         sx={{
-          px: 2.5,
+          px: { xs: 1.5, sm: 2.5 },
           py: 1.5,
           borderBottom: "1px solid rgba(0,0,0,0.06)",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 1,
         }}
       >
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -684,7 +637,7 @@ function OrgChartView({ treeData, employees, onViewClick }) {
             sx={{
               fontWeight: 700,
               fontFamily: "'Poppins',sans-serif",
-              fontSize: 13,
+              fontSize: { xs: 12, sm: 13 },
               color: palette.secondary.main,
             }}
           >
@@ -701,29 +654,122 @@ function OrgChartView({ treeData, employees, onViewClick }) {
             {employees.length} employee{employees.length !== 1 ? "s" : ""}
           </Typography>
         </Box>
-        <IconButton
-          size="small"
-          onClick={() => setCollapsedSet({})}
-          sx={{
-            width: 30,
-            height: 30,
-            border: "1px solid rgba(0,0,0,0.1)",
-            borderRadius: "6px",
-            bgcolor: "#fff",
-          }}
-          title="Expand all"
-        >
-          <FiRefreshCw size={12} />
-        </IconButton>
+
+        {/* Zoom Controls */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+          <Box
+            sx={{
+              px: 1.5,
+              height: 30,
+              borderRadius: "6px",
+              border: "1px solid rgba(0,0,0,0.1)",
+              bgcolor: "#fff",
+              display: "flex",
+              alignItems: "center",
+              minWidth: 48,
+              justifyContent: "center",
+            }}
+          >
+            <Typography
+              sx={{
+                fontFamily: "'Poppins',sans-serif",
+                fontSize: 12,
+                fontWeight: 600,
+                color: palette.secondary.main,
+              }}
+            >
+              {zoomPercent}%
+            </Typography>
+          </Box>
+          <IconButton
+            size="small"
+            onClick={zoomOut}
+            disabled={zoom <= MIN_ZOOM}
+            title="Zoom out"
+            sx={{
+              width: 30,
+              height: 30,
+              border: "1px solid rgba(0,0,0,0.1)",
+              borderRadius: "6px",
+              bgcolor: "#fff",
+              "&:hover": { bgcolor: palette.primary[50] },
+              "&.Mui-disabled": { opacity: 0.35 },
+            }}
+          >
+            <FiZoomOut size={13} />
+          </IconButton>
+          <IconButton
+            size="small"
+            onClick={zoomIn}
+            disabled={zoom >= MAX_ZOOM}
+            title="Zoom in"
+            sx={{
+              width: 30,
+              height: 30,
+              border: "1px solid rgba(0,0,0,0.1)",
+              borderRadius: "6px",
+              bgcolor: "#fff",
+              "&:hover": { bgcolor: palette.primary[50] },
+              "&.Mui-disabled": { opacity: 0.35 },
+            }}
+          >
+            <FiZoomIn size={13} />
+          </IconButton>
+          <IconButton
+            size="small"
+            onClick={resetZoom}
+            title="Reset zoom (100%)"
+            sx={{
+              width: 30,
+              height: 30,
+              border: "1px solid rgba(0,0,0,0.1)",
+              borderRadius: "6px",
+              bgcolor: "#fff",
+              "&:hover": { bgcolor: palette.primary[50] },
+            }}
+          >
+            <FiMaximize2 size={12} />
+          </IconButton>
+          <Box
+            sx={{ width: 1, height: 20, bgcolor: "rgba(0,0,0,0.1)", mx: 0.5 }}
+          />
+          <IconButton
+            size="small"
+            onClick={() => setCollapsedSet({})}
+            sx={{
+              width: 30,
+              height: 30,
+              border: "1px solid rgba(0,0,0,0.1)",
+              borderRadius: "6px",
+              bgcolor: "#fff",
+            }}
+            title="Expand all"
+          >
+            <FiRefreshCw size={12} />
+          </IconButton>
+        </Box>
       </Box>
 
-      {/* scrollable canvas */}
+      {/* ── SCROLLABLE CANVAS — scrollbars hidden, full reach ── */}
       <Box
+        ref={canvasRef}
+        onWheel={handleWheel}
         sx={{
           overflow: "auto",
-          minHeight: 480,
+          minHeight: { xs: 300, sm: 480 },
+          width: "100%",
           background: palette.tertiary[50],
-          p: 4,
+          p: { xs: 2, sm: 4 },
+          cursor: "default",
+          boxSizing: "border-box",
+
+          /* Hide BOTH horizontal and vertical scrollbars */
+          scrollbarWidth: "none", // Firefox
+          msOverflowStyle: "none", // IE / old Edge
+
+          "&::-webkit-scrollbar": {
+            display: "none", // Chrome, Safari, new Edge
+          },
         }}
       >
         {employees.length === 0 ? (
@@ -733,7 +779,7 @@ function OrgChartView({ treeData, employees, onViewClick }) {
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              minHeight: 380,
+              minHeight: { xs: 240, sm: 380 },
               gap: 1,
             }}
           >
@@ -741,7 +787,7 @@ function OrgChartView({ treeData, employees, onViewClick }) {
             <Typography
               sx={{
                 fontFamily: "'Poppins',sans-serif",
-                fontSize: 15,
+                fontSize: { xs: 13, sm: 15 },
                 fontWeight: 600,
                 color: palette.primary[300],
               }}
@@ -759,7 +805,18 @@ function OrgChartView({ treeData, employees, onViewClick }) {
             </Typography>
           </Box>
         ) : (
-          <Box sx={{ display: "inline-block", minWidth: "100%", pb: 2 }}>
+          /* ── TREE WRAPPER — grows to full natural width, anchored top-left ── */
+          <Box
+            sx={{
+              display: "inline-flex", // grow as wide as content needs
+              justifyContent: "flex-start", // no centering that clips left side
+              minWidth: "100%", // at least fill the viewport width
+              pb: 2,
+              transformOrigin: "top left", // zoom anchors top-left, not center
+              transform: `scale(${zoom})`,
+              transition: "transform 0.18s cubic-bezier(0.4,0,0.2,1)",
+            }}
+          >
             <Tree
               lineWidth="1.5px"
               lineColor={palette.primary[300]}
@@ -789,16 +846,39 @@ function OrgChartView({ treeData, employees, onViewClick }) {
           </Box>
         )}
       </Box>
+
+      {/* hint */}
+      <Box
+        sx={{
+          px: { xs: 1.5, sm: 2.5 },
+          py: 1,
+          borderTop: "1px solid rgba(0,0,0,0.05)",
+          bgcolor: "#FAFAFA",
+        }}
+      >
+        <Typography
+          sx={{
+            fontFamily: "'Poppins',sans-serif",
+            fontSize: 10.5,
+            color: "#A0ADB5",
+          }}
+        >
+          {isMobile ? (
+            "💡 Use buttons above to zoom in / out"
+          ) : (
+            <span>
+              💡 Hold <strong>Ctrl</strong> (or <strong>⌘</strong>) and scroll
+              to zoom · Use buttons above to zoom in / out
+            </span>
+          )}
+        </Typography>
+      </Box>
     </Box>
   );
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// ─── VIEW PAGE COMPONENT (read-only hierarchy view) ───────────────────────────
-// ══════════════════════════════════════════════════════════════════════════════
-// Props: node (the selected employee), employees (assigned list), relations, onBack
+// ─── VIEW PAGE ────────────────────────────────────────────────────────────────
 export function OrgViewPage({ node, employees, relations, onBack }) {
-  // Build ancestors: Iceberg → ... → parent (not including node itself)
   const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
   const ancestors = [];
   let cur = relations[node.id] || null;
@@ -807,12 +887,11 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
     if (found) ancestors.unshift(found);
     cur = relations[cur] || null;
   }
-  // Prepend company root always
   const ancestorChain = [COMPANY_ROOT, ...ancestors];
-
-  // Direct children of this node from the assigned employees
+  const muiTheme = useTheme();
+  const isMobile = useMediaQuery(muiTheme.breakpoints.down("sm"));
   const children = employees.filter((e) => relations[e.id] === node.id);
-  const childRows = chunk(children, 3);
+  const childRows = chunk(children, isMobile ? 1 : 3);
   const deptColor = deptColors[node.dept] || palette.primary.main;
 
   return (
@@ -820,11 +899,10 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
       sx={{
         minHeight: "100vh",
         bgcolor: "#F7FAFC",
-        p: 3,
+        p: { xs: 2, sm: 3 },
         fontFamily: "'Poppins',sans-serif",
       }}
     >
-      {/* back button */}
       <Button
         startIcon={<FiArrowLeft size={14} />}
         onClick={onBack}
@@ -841,24 +919,24 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
         Back to Org Chart
       </Button>
 
-      {/* profile card */}
       <Paper
         elevation={0}
         sx={{
           border: "1px solid rgba(0,0,0,0.07)",
           borderRadius: "16px",
-          p: 3,
+          p: { xs: 2, sm: 3 },
           mb: 3,
           bgcolor: "#fff",
           display: "flex",
-          alignItems: "center",
+          alignItems: { xs: "flex-start", sm: "center" },
+          flexDirection: { xs: "column", sm: "row" },
           gap: 2.5,
         }}
       >
         <Box
           sx={{
-            width: 56,
-            height: 56,
+            width: { xs: 44, sm: 56 },
+            height: { xs: 44, sm: 56 },
             borderRadius: "50%",
             background: getAvatarColor(node.name),
             display: "flex",
@@ -866,7 +944,7 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
             justifyContent: "center",
             fontWeight: 700,
             color: "#fff",
-            fontSize: 18,
+            fontSize: { xs: 15, sm: 18 },
             flexShrink: 0,
           }}
         >
@@ -876,7 +954,7 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
           <Typography
             sx={{
               fontWeight: 700,
-              fontSize: 20,
+              fontSize: { xs: 17, sm: 20 },
               fontFamily: "'Poppins',sans-serif",
               color: palette.secondary.main,
             }}
@@ -932,13 +1010,12 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
         </Box>
       </Paper>
 
-      {/* hierarchy panel */}
       <Paper
         elevation={0}
         sx={{
           border: "1px solid rgba(0,0,0,0.07)",
           borderRadius: "16px",
-          p: 4,
+          p: { xs: 2, sm: 4 },
           bgcolor: "#fff",
         }}
       >
@@ -955,7 +1032,6 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
         >
           Reporting Hierarchy
         </Typography>
-
         <Box
           sx={{
             display: "flex",
@@ -963,8 +1039,7 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
             alignItems: "center",
           }}
         >
-          {/* ── ANCESTORS (top → bottom) ── */}
-          {ancestorChain.map((anc, idx) => (
+          {ancestorChain.map((anc) => (
             <Box
               key={anc.id}
               sx={{
@@ -974,17 +1049,12 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
               }}
             >
               <PersonCard node={anc} onViewClick={null} />
-              {/* connector line to next */}
               <Box
                 sx={{ width: 2, height: 28, bgcolor: palette.primary[200] }}
               />
             </Box>
           ))}
-
-          {/* ── SELECTED NODE (highlighted dark) ── */}
           <PersonCard node={node} onViewClick={null} highlight />
-
-          {/* ── CHILDREN (one level only, 3-col grid) ── */}
           {children.length > 0 ? (
             <>
               <Box
@@ -1006,9 +1076,10 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
                   key={ri}
                   sx={{
                     display: "flex",
-                    gap: 2,
+                    gap: { xs: 1, sm: 2 },
                     justifyContent: "center",
                     mb: ri < childRows.length - 1 ? 1.5 : 0,
+                    flexWrap: "wrap",
                   }}
                 >
                   {row.map((child) => (
@@ -1043,7 +1114,7 @@ export function OrgViewPage({ node, employees, relations, onBack }) {
   );
 }
 
-// ─── MULTI-SELECT ASSIGN DIALOG ───────────────────────────────────────────────
+// ─── ASSIGN DIALOG ────────────────────────────────────────────────────────────
 function AssignReportingDialog({
   open,
   onClose,
@@ -1059,17 +1130,14 @@ function AssignReportingDialog({
     setSelectedEmpIds([]);
     setSearchQ("");
   };
-
   const managerOptions = [
     { id: "__company__", name: "Iceberg", role: "Parent Company", dept: null },
     ...employees,
   ];
-
   const toggleEmp = (id) =>
     setSelectedEmpIds((p) =>
       p.includes(id) ? p.filter((x) => x !== id) : [...p, id],
     );
-
   const filteredEmps = MOCK_EMPLOYEES.filter((e) => {
     if (e.id === managerId) return false;
     if (
@@ -1096,7 +1164,7 @@ function AssignReportingDialog({
       }}
       maxWidth="sm"
       fullWidth
-      PaperProps={{ sx: { borderRadius: "16px" } }}
+      PaperProps={{ sx: { borderRadius: "16px", mx: { xs: 1, sm: 3 } } }}
     >
       <DialogTitle
         sx={{
@@ -1192,7 +1260,6 @@ function AssignReportingDialog({
                   getInitials(option.name)
                 )}
               </Box>
-
               <Box>
                 <Typography
                   sx={{
@@ -1203,7 +1270,6 @@ function AssignReportingDialog({
                 >
                   {option.name}
                 </Typography>
-
                 <Typography
                   sx={{
                     fontFamily: "'Poppins',sans-serif",
@@ -1302,7 +1368,7 @@ function AssignReportingDialog({
         />
         <Box
           sx={{
-            maxHeight: 260,
+            maxHeight: { xs: 200, sm: 260 },
             overflowY: "auto",
             border: "1px solid rgba(0,0,0,0.08)",
             borderRadius: "8px",
@@ -1418,7 +1484,7 @@ function AssignReportingDialog({
         </Typography>
       </DialogContent>
       <Divider />
-      <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 2, gap: 1 }}>
         <Button
           variant="outlined"
           onClick={() => {
@@ -1492,7 +1558,7 @@ function ReassignDialog({
       }}
       maxWidth="sm"
       fullWidth
-      PaperProps={{ sx: { borderRadius: "16px" } }}
+      PaperProps={{ sx: { borderRadius: "16px", mx: { xs: 1, sm: 3 } } }}
     >
       <DialogTitle
         sx={{
@@ -1620,7 +1686,14 @@ function ReassignDialog({
         </Box>
       </DialogContent>
       <Divider />
-      <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+      <DialogActions
+        sx={{
+          px: { xs: 2, sm: 3 },
+          py: 2,
+          gap: 1,
+          flexWrap: { xs: "wrap", sm: "nowrap" },
+        }}
+      >
         <Button
           variant="outlined"
           color="error"
@@ -1635,7 +1708,8 @@ function ReassignDialog({
           sx={{
             borderRadius: "8px",
             fontFamily: "'Poppins',sans-serif",
-            mr: "auto",
+            mr: { xs: 0, sm: "auto" },
+            width: { xs: "100%", sm: "auto" },
           }}
         >
           Remove Employee
@@ -1651,6 +1725,7 @@ function ReassignDialog({
             fontFamily: "'Poppins',sans-serif",
             color: "#5A6B75",
             borderColor: "#ccc",
+            width: { xs: "100%", sm: "auto" },
           }}
         >
           Cancel
@@ -1675,6 +1750,7 @@ function ReassignDialog({
             fontFamily: "'Poppins',sans-serif",
             bgcolor: palette.secondary.main,
             "&:hover": { bgcolor: palette.secondary[600] },
+            width: { xs: "100%", sm: "auto" },
           }}
         >
           Reassign
@@ -1694,7 +1770,7 @@ function CreateDepartmentDialog({ open, onClose, onAdd }) {
       onClose={onClose}
       maxWidth="sm"
       fullWidth
-      PaperProps={{ sx: { borderRadius: "16px" } }}
+      PaperProps={{ sx: { borderRadius: "16px", mx: { xs: 1, sm: 3 } } }}
     >
       <DialogTitle
         sx={{
@@ -1781,7 +1857,7 @@ function CreateDepartmentDialog({ open, onClose, onAdd }) {
         </RadioGroup>
       </DialogContent>
       <Divider />
-      <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 2, gap: 1 }}>
         <Button
           variant="outlined"
           onClick={onClose}
@@ -1823,8 +1899,8 @@ function StatCard({ icon, label, value, sub }) {
     <Paper
       elevation={0}
       sx={{
-        flex: 1,
-        p: 2.5,
+        flex: "1 1 120px",
+        p: { xs: 1.8, sm: 2.5 },
         border: "1px solid rgba(0,0,0,0.07)",
         borderRadius: "12px",
         bgcolor: "#fff",
@@ -1835,7 +1911,7 @@ function StatCard({ icon, label, value, sub }) {
         <Typography
           sx={{
             fontFamily: "'Poppins',sans-serif",
-            fontSize: 11,
+            fontSize: { xs: 10, sm: 11 },
             color: "#5A6B75",
           }}
         >
@@ -1845,7 +1921,7 @@ function StatCard({ icon, label, value, sub }) {
       <Typography
         sx={{
           fontWeight: 700,
-          fontSize: 28,
+          fontSize: { xs: 22, sm: 28 },
           fontFamily: "'Poppins',sans-serif",
           color: palette.secondary.main,
           lineHeight: 1.1,
@@ -1857,7 +1933,7 @@ function StatCard({ icon, label, value, sub }) {
         sx={{
           color: "#5A6B75",
           fontFamily: "'Poppins',sans-serif",
-          fontSize: 11,
+          fontSize: { xs: 10, sm: 11 },
         }}
       >
         {sub}
@@ -1873,8 +1949,7 @@ export default function CRMHierarchy() {
   const [reassignOpen, setReassignOpen] = useState(false);
   const [deptOpen, setDeptOpen] = useState(false);
   const [snack, setSnack] = useState("");
-  const [viewNode, setViewNode] = useState(null); // null = chart page, node = view page
-
+  const [viewNode, setViewNode] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [relations, setRelations] = useState({});
   const [departments, setDepartments] = useState([
@@ -1935,7 +2010,6 @@ export default function CRMHierarchy() {
     count: employees.filter((e) => e.dept === d).length,
   }));
 
-  // ── SHOW VIEW PAGE ──
   if (viewNode) {
     return (
       <ThemeProvider theme={theme}>
@@ -1950,34 +2024,40 @@ export default function CRMHierarchy() {
     );
   }
 
-  // ── MAIN PAGE ──
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Box
         sx={{
           minHeight: "100vh",
+          width: "100%",
+          boxSizing: "border-box",
           bgcolor: "#F7FAFC",
-          p: 3,
+          p: { xs: 1.5, sm: 2, md: 3 },
           fontFamily: "'Poppins',sans-serif",
         }}
       >
-        {/* Header */}
+        {/* ── Header ── */}
         <Box
           sx={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             mb: 3,
+            flexWrap: "wrap",
+            gap: { xs: 1.5, sm: 1.5 },
+            width: "100%",
           }}
         >
+          {/* Logo + Title */}
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
             <Box
               sx={{
-                width: 38,
-                height: 38,
+                width: { xs: 32, sm: 38 },
+                height: { xs: 32, sm: 38 },
                 borderRadius: "10px",
                 bgcolor: palette.secondary.main,
+                flexShrink: 0,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -1988,7 +2068,7 @@ export default function CRMHierarchy() {
             <Typography
               sx={{
                 fontWeight: 700,
-                fontSize: 22,
+                fontSize: { xs: 15, sm: 20, md: 22 },
                 fontFamily: "'Poppins',sans-serif",
                 color: palette.secondary.main,
               }}
@@ -1996,24 +2076,48 @@ export default function CRMHierarchy() {
               Organization Hierarchy
             </Typography>
           </Box>
-          <Box sx={{ display: "flex", gap: 1.5 }}>
+
+          {/* Buttons */}
+          <Box
+            sx={{
+              display: "flex",
+              gap: { xs: 1, sm: 1, md: 1.5 },
+              flexWrap: "nowrap",
+            }}
+          >
             <Button
               variant="contained"
-              startIcon={<FiUserPlus size={15} />}
+              startIcon={<FiUserPlus size={13} />}
               onClick={() => setAssignOpen(true)}
               sx={{
                 bgcolor: palette.secondary.main,
                 "&:hover": { bgcolor: palette.secondary[600] },
                 fontFamily: "'Poppins',sans-serif",
-                fontSize: 13,
+                fontSize: { xs: 11, sm: 12, md: 13 },
+                px: { xs: 1.2, sm: 1.8, md: 2 },
+                py: { xs: 0.7, sm: 1 },
                 boxShadow: "0 4px 12px rgba(21,36,51,0.3)",
+                whiteSpace: "nowrap",
+                minWidth: 0,
               }}
             >
-              Assign Reporting
+              <Box
+                component="span"
+                sx={{ display: { xs: "none", md: "inline" } }}
+              >
+                Assign Reporting
+              </Box>
+              <Box
+                component="span"
+                sx={{ display: { xs: "inline", md: "none" } }}
+              >
+                Assign
+              </Box>
             </Button>
+
             <Button
               variant="outlined"
-              startIcon={<FiGitBranch size={15} />}
+              startIcon={<FiGitBranch size={13} />}
               onClick={() => setReassignOpen(true)}
               disabled={employees.length === 0}
               sx={{
@@ -2021,30 +2125,68 @@ export default function CRMHierarchy() {
                 color: palette.secondary.main,
                 "&:hover": { bgcolor: palette.primary[50] },
                 fontFamily: "'Poppins',sans-serif",
-                fontSize: 13,
+                fontSize: { xs: 11, sm: 12, md: 13 },
+                px: { xs: 1.2, sm: 1.8, md: 2 },
+                py: { xs: 0.7, sm: 1 },
+                whiteSpace: "nowrap",
+                minWidth: 0,
               }}
             >
-              Reassign / Remove
+              <Box
+                component="span"
+                sx={{ display: { xs: "none", md: "inline" } }}
+              >
+                Reassign / Remove
+              </Box>
+              <Box
+                component="span"
+                sx={{ display: { xs: "inline", md: "none" } }}
+              >
+                Reassign
+              </Box>
             </Button>
+
             <Button
               variant="outlined"
-              startIcon={<BsBuildingAdd size={15} />}
+              startIcon={<BsBuildingAdd size={13} />}
               onClick={() => setDeptOpen(true)}
               sx={{
                 borderColor: palette.primary.main,
                 color: palette.primary.main,
                 "&:hover": { bgcolor: palette.primary[50] },
                 fontFamily: "'Poppins',sans-serif",
-                fontSize: 13,
+                fontSize: { xs: 11, sm: 12, md: 13 },
+                px: { xs: 1.2, sm: 1.8, md: 2 },
+                py: { xs: 0.7, sm: 1 },
+                whiteSpace: "nowrap",
+                minWidth: 0,
               }}
             >
-              Add Department
+              <Box
+                component="span"
+                sx={{ display: { xs: "none", md: "inline" } }}
+              >
+                Add Department
+              </Box>
+              <Box
+                component="span"
+                sx={{ display: { xs: "inline", md: "none" } }}
+              >
+                Add Dept
+              </Box>
             </Button>
           </Box>
         </Box>
 
-        {/* Stats */}
-        <Box sx={{ display: "flex", gap: 2, mb: 3 }}>
+        {/* ── Stats ── */}
+        <Box
+          sx={{
+            display: "flex",
+            gap: { xs: 1, sm: 2 },
+            mb: 3,
+            flexWrap: "wrap",
+          }}
+        >
           <StatCard
             icon={<FiHome size={14} />}
             label="Departments"
@@ -2071,7 +2213,7 @@ export default function CRMHierarchy() {
           />
         </Box>
 
-        {/* Tabs */}
+        {/* ── Tabs ── */}
         <Paper
           elevation={0}
           sx={{
@@ -2079,19 +2221,24 @@ export default function CRMHierarchy() {
             borderRadius: "12px",
             mb: 2.5,
             bgcolor: "#fff",
+            overflow: "hidden",
           }}
         >
           <Tabs
             value={tab}
             onChange={(_, v) => setTab(v)}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
             sx={{
-              px: 2,
+              px: { xs: 0.5, sm: 2 },
               "& .MuiTab-root": {
                 fontFamily: "'Poppins',sans-serif",
-                fontSize: 13,
+                fontSize: { xs: 11, sm: 13 },
                 fontWeight: 500,
                 textTransform: "none",
-                minHeight: 48,
+                minHeight: { xs: 44, sm: 48 },
+                minWidth: { xs: 90, sm: 120 },
               },
               "& .Mui-selected": {
                 color: `${palette.primary.main} !important`,
@@ -2103,17 +2250,17 @@ export default function CRMHierarchy() {
             <Tab
               icon={<RiOrganizationChart size={15} />}
               iconPosition="start"
-              label="Organizational Chart"
+              label="Org Chart"
             />
             <Tab
               icon={<FiHome size={15} />}
               iconPosition="start"
-              label="Department Structure"
+              label="Departments"
             />
             <Tab
               icon={<FiActivity size={15} />}
               iconPosition="start"
-              label="Approval Workflows"
+              label="Workflows"
             />
           </Tabs>
         </Paper>
@@ -2143,7 +2290,7 @@ export default function CRMHierarchy() {
               border: "1px solid rgba(0,0,0,0.07)",
               borderRadius: "12px",
               bgcolor: "#fff",
-              p: 4,
+              p: { xs: 2, sm: 4 },
             }}
           >
             {departments.length === 0 ? (
@@ -2161,8 +2308,8 @@ export default function CRMHierarchy() {
                     key={d.name}
                     elevation={0}
                     sx={{
-                      p: 2.5,
-                      flex: "1 1 220px",
+                      p: { xs: 2, sm: 2.5 },
+                      flex: "1 1 160px",
                       border: "1px solid rgba(0,0,0,0.08)",
                       borderRadius: "12px",
                       borderLeft: `4px solid ${deptColors[d.name] || palette.primary.main}`,
@@ -2226,7 +2373,7 @@ export default function CRMHierarchy() {
               border: "1px solid rgba(0,0,0,0.07)",
               borderRadius: "12px",
               bgcolor: "#fff",
-              p: 6,
+              p: { xs: 4, sm: 6 },
               textAlign: "center",
             }}
           >
@@ -2235,7 +2382,7 @@ export default function CRMHierarchy() {
               sx={{
                 fontFamily: "'Poppins',sans-serif",
                 fontWeight: 700,
-                fontSize: 18,
+                fontSize: { xs: 15, sm: 18 },
                 color: palette.secondary.main,
                 mt: 2,
               }}
